@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sitwell full-screen test</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body { margin: 0; padding: 20px; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: #0e0f12; color: #f5f5f7; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .verdict { font-size: 20px; font-weight: 700; padding: 14px 16px; border-radius: 14px; margin: 14px 0; background: #24252c; }
+  .ok { background: #134e3a; } .no { background: #5a1f1f; }
+  table { border-collapse: collapse; width: 100%; max-width: 560px; font-size: 15px; }
+  td { padding: 6px 8px; border-bottom: 1px solid #2c2d33; vertical-align: top; }
+  td:first-child { color: #a9aab4; width: 45%; }
+  button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; margin: 12px 10px 0 0;
+           border: 0; border-radius: 22px; background: #ec7200; color: #fff; cursor: pointer; }
+  button.alt { background: #24252c; color: #f5f5f7; }
+  pre { background: #1a1b20; padding: 10px; border-radius: 10px; font-size: 13px; white-space: pre-wrap; max-width: 560px; }
+</style>
+</head>
+<body>
+<h1>Full-screen test</h1>
+<div>Open this from Telegram on your laptop. It tries full screen by itself when it opens.</div>
+<div class="verdict" id="verdict">Checking…</div>
+<table id="facts"></table>
+<button id="go">Try full screen (after a tap)</button>
+<button id="out" class="alt">Leave full screen</button>
+<button id="copy" class="alt">Copy results</button>
+<h1 style="margin-top:22px;font-size:17px">What happened</h1>
+<pre id="log"></pre>
+
+<script>
+{
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const log = [];
+  const $ = id => document.getElementById(id);
+  const note = m => { log.push(new Date().toISOString().slice(11, 19) + "  " + m); $("log").textContent = log.join("\n"); };
+  const facts = () => {
+    const rows = [
+      ["Inside Telegram", tg && tg.initData !== undefined ? "yes" : "no"],
+      ["Platform", tg ? tg.platform : "—"],
+      ["Telegram app version", tg ? tg.version : "—"],
+      ["Supports full screen (8.0+)", tg && tg.isVersionAtLeast ? (tg.isVersionAtLeast("8.0") ? "yes" : "no") : "—"],
+      ["Full screen now", tg && "isFullscreen" in tg ? (tg.isFullscreen ? "yes" : "no") : "—"],
+      ["Window size", innerWidth + " × " + innerHeight + " px"],
+      ["Screen size", screen.width + " × " + screen.height + " px"],
+    ];
+    $("facts").innerHTML = "";
+    for (const [k, v] of rows) {
+      const tr = document.createElement("tr");
+      const a = document.createElement("td"), b = document.createElement("td");
+      a.textContent = k; b.textContent = v; tr.append(a, b); $("facts").append(tr);
+    }
+  };
+  const verdict = (text, cls) => { const v = $("verdict"); v.textContent = text; v.className = "verdict " + (cls || ""); };
+
+  if (!tg || !tg.initData && tg.platform === "unknown") {
+    verdict("Not opened inside Telegram. Open it through the bot.", "no");
+    note("Telegram's script is missing or this is a normal browser.");
+  } else {
+    tg.ready();
+    tg.expand();
+    note("Opened. platform=" + tg.platform + ", version=" + tg.version);
+    let triedOnOpen = false, workedOnOpen = false;
+    tg.onEvent("fullscreenChanged", () => {
+      note("fullscreenChanged: isFullscreen=" + tg.isFullscreen);
+      if (triedOnOpen && tg.isFullscreen && !workedOnOpen) {
+        workedOnOpen = true;
+        verdict("✔ Full screen works on opening. No tap needed.", "ok");
+      }
+      facts();
+    });
+    tg.onEvent("fullscreenFailed", e => {
+      note("fullscreenFailed: " + (e && e.error));
+      if (!workedOnOpen) verdict("✖ Full screen refused on opening (" + (e && e.error) + "). Now try the orange button.", "no");
+      facts();
+    });
+    tg.onEvent("viewportChanged", () => facts());
+    if (tg.isVersionAtLeast && tg.isVersionAtLeast("8.0") && typeof tg.requestFullscreen === "function") {
+      triedOnOpen = true;
+      note("Asking for full screen on opening…");
+      try { tg.requestFullscreen(); } catch (err) { note("requestFullscreen threw: " + err.message); }
+      setTimeout(() => {
+        if (!workedOnOpen && !tg.isFullscreen && $("verdict").textContent === "Checking…")
+          verdict("No answer from Telegram after 2 s. Try the orange button.", "no");
+      }, 2000);
+    } else {
+      verdict("This Telegram version can't do full screen. Update Telegram and open again.", "no");
+    }
+    $("go").addEventListener("click", () => {
+      note("Button tapped: asking for full screen…");
+      try { tg.requestFullscreen(); } catch (err) { note("requestFullscreen threw: " + err.message); }
+      setTimeout(() => { if (tg.isFullscreen && !workedOnOpen) verdict("✔ Full screen works, but only after a tap.", "ok"); facts(); }, 800);
+    });
+    $("out").addEventListener("click", () => { try { tg.exitFullscreen(); } catch (err) { note("exitFullscreen threw: " + err.message); } });
+  }
+  $("copy").addEventListener("click", async () => {
+    const text = $("verdict").textContent + "\n" + [...document.querySelectorAll("#facts tr")].map(r => r.textContent).join("\n") + "\n\n" + log.join("\n");
+    try { await navigator.clipboard.writeText(text); note("Copied."); } catch { note("Copy blocked: select the text by hand."); }
+  });
+  facts();
+}
+</script>
+</body>
+</html>
